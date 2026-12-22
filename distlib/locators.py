@@ -97,6 +97,10 @@ class Locator(object):
     # instance to a list of tuples (pyver, abi, arch) which you want to match.
     wheel_tags = None
 
+    # The hash algorithms whose digests are used to check a download, in order
+    # of preference. SHA256 comes first as it is the one PyPI provides.
+    digest_algorithms = ('sha256', 'sha512', 'sha384', 'sha224', 'sha1', 'md5')
+
     downloadable_extensions = source_extensions + ('.whl', )
 
     def __init__(self, scheme='default'):
@@ -302,18 +306,18 @@ class Locator(object):
         Get a digest from a dictionary by looking at a "digests" dictionary
         or keys of the form 'algo_digest'.
 
-        Returns a 2-tuple (algo, digest) if found, else None. Currently
-        looks only for SHA256, then MD5.
+        Returns a 2-tuple (algo, digest) if found, else None. Looks for the
+        algorithms in digest_algorithms, in that order.
         """
         result = None
         if 'digests' in info:
             digests = info['digests']
-            for algo in ('sha256', 'md5'):
+            for algo in self.digest_algorithms:
                 if algo in digests:
                     result = (algo, digests[algo])
                     break
         if not result:
-            for algo in ('sha256', 'md5'):
+            for algo in self.digest_algorithms:
                 key = '%s_digest' % algo
                 if key in info:
                     result = (algo, info[key])

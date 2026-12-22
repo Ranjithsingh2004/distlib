@@ -6,6 +6,7 @@
 #
 from __future__ import unicode_literals
 import gzip
+import hashlib
 import io
 import os
 import posixpath
@@ -22,9 +23,9 @@ from support import DistlibTestCase
 from distlib import DistlibException
 from distlib.compat import url2pathname, urlparse
 from distlib.database import (Distribution, DistributionPath, make_graph, make_dist)
-from distlib.locators import (SimpleScrapingLocator, PyPIRPCLocator, PyPIJSONLocator, DirectoryLocator, DistPathLocator,
-                              AggregatingLocator, JSONLocator, DependencyFinder, locate, get_all_distribution_names,
-                              default_locator)
+from distlib.locators import (Locator, SimpleScrapingLocator, PyPIRPCLocator, PyPIJSONLocator, DirectoryLocator,
+                              DistPathLocator, AggregatingLocator, JSONLocator, DependencyFinder, locate,
+                              get_all_distribution_names, default_locator)
 
 HERE = os.path.abspath(os.path.dirname(__file__))
 
@@ -117,6 +118,25 @@ class LocatorTestCase(DistlibTestCase):
 
     @unittest.skipIf('SKIP_ONLINE' in os.environ, 'Skipping online test')
     @unittest.skipUnless(ssl, 'SSL required for this test.')
+    def test_digest_algorithms(self):
+        # An index can use any algorithm in hashlib in the fragment of a link.
+        locator = Locator()
+        url = 'https://example.com/foo-0.1.tar.gz'
+        for algo in ('sha256', 'sha512', 'sha384', 'sha224', 'sha1', 'md5'):
+            digest = hashlib.new(algo, b'foo').hexdigest()
+            result = {'urls': {}, 'digests': {}}
+            info = locator.convert_url_to_download_info('%s#%s=%s' % (url, algo, digest), 'foo')
+            locator._update_version_data(result, info)
+            self.assertEqual(result['0.1'].digest, (algo, digest))
+            self.assertEqual(result['digests'], {url: (algo, digest)})
+            self.assertEqual(locator._get_digest({'digests': {algo: digest}}), (algo, digest))
+        # SHA256 is preferred, then the others from strongest to weakest.
+        digests = {'md5': '0', 'sha1': '1', 'sha512': '2'}
+        self.assertEqual(locator._get_digest({'digests': digests}), ('sha512', '2'))
+        digests['sha256'] = '3'
+        self.assertEqual(locator._get_digest({'digests': digests}), ('sha256', '3'))
+        self.assertIsNone(locator._get_digest({'digests': {'unknown': '0'}}))
+
     def test_unicode_project_name(self):
         # Just checking to see that no exceptions are raised.
         NAME = '\u2603'
