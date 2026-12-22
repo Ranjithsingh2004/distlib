@@ -10,6 +10,7 @@ import io
 import os
 import re
 import shutil
+import socket
 import subprocess
 try:
     import ssl
@@ -26,7 +27,7 @@ from support import TempdirManager, DistlibTestCase, in_github_workflow
 
 from distlib import DistlibException
 from distlib.compat import cache_from_source
-from distlib.util import (get_export_entry, ExportEntry, resolve, get_cache_base, path_to_cache_dir, zip_dir,
+from distlib.util import (ServerProxy, get_export_entry, ExportEntry, resolve, get_cache_base, path_to_cache_dir, zip_dir,
                           parse_credentials, ensure_slash, split_filename, EventMixin, Sequencer, unarchive, Progress,
                           iglob, RICH_GLOB, parse_requirement, get_extras, Configurator, read_exports, write_exports,
                           FileOperator, is_string_sequence, get_package_data, convert_path, PyPIRCFile)
@@ -897,6 +898,25 @@ def _speed_range(min_speed, max_speed):
 def _eta_range(min_eta, max_eta, prefix='ETA '):
     msg = prefix + ': 00:00:%02d'
     return tuple([msg % v for v in range(min_eta, max_eta + 1)])
+
+
+class ServerProxyTestCase(DistlibTestCase):
+
+    def test_timeout(self):
+        # A server which accepts connections, but never responds.
+        server = socket.socket()
+        self.addCleanup(server.close)
+        server.bind(('127.0.0.1', 0))
+        server.listen(1)
+        # Only used if the timeout given to ServerProxy is ignored, so that
+        # the test fails rather than hangs.
+        timeout = socket.getdefaulttimeout()
+        socket.setdefaulttimeout(10)
+        self.addCleanup(socket.setdefaulttimeout, timeout)
+        proxy = ServerProxy('http://127.0.0.1:%d/' % server.getsockname()[1], timeout=0.5)
+        start = time.time()
+        self.assertRaises(socket.timeout, proxy.system.listMethods)
+        self.assertLess(time.time() - start, 5)
 
 
 class ProgressTestCase(DistlibTestCase):

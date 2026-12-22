@@ -18,4 +18,4 @@ from test_scripts import ScriptTestCase
 from test_version import (VersionTestCase, CompatibilityTestCase, LegacyVersionTestCase, SemanticVersionTestCase)
 from test_wheel import WheelTestCase
 
-from test_util import (UtilTestCase, ProgressTestCase, FileOpsTestCase, GlobTestCase)
+from test_util import (UtilTestCase, ProgressTestCase, FileOpsTestCase, GlobTestCase, ServerProxyTestCase)
