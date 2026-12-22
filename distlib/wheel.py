@@ -507,6 +507,32 @@ class Wheel(object):
         #
         return arcname.endswith(('/', '/RECORD.jws'))
 
+    def _get_recorded_hash(self, records, arcname):
+        """
+        Return the hash algorithm and digest in RECORD for an archive entry,
+        or None for RECORD itself, which cannot contain its own hash.
+
+        Every other entry has to be in RECORD with a hash that is sha256 or
+        better. See:
+
+        https://packaging.python.org/en/latest/specifications/binary-distribution-format/#the-dist-info-directory
+        """
+        if arcname == '%s-%s.dist-info/RECORD' % (self.name, self.version):
+            return None
+        if arcname not in records:
+            raise DistlibException('not in RECORD: %s' % arcname)
+        kind, _, value = records[arcname][1].partition('=')
+        if not value:
+            raise DistlibException('no hash in RECORD for %s' % arcname)
+        try:
+            digest_size = getattr(hashlib, kind)().digest_size
+        except (AttributeError, TypeError, ValueError):
+            raise DistlibException('Unsupported hash algorithm: %r' % kind)
+        if digest_size < hashlib.sha256().digest_size:
+            raise DistlibException('hash algorithm %r is weaker than sha256 '
+                                   'for %s' % (kind, arcname))
+        return kind, value
+
     def install(self, paths, maker, **kwargs):
         """
         Install a wheel to the specified paths. If kwarg ``warner`` is
@@ -590,12 +616,13 @@ class Wheel(object):
                         u_arcname = arcname.decode('utf-8')
                     if self.skip_entry(u_arcname):
                         continue
-                    row = records[u_arcname]
-                    if row[2] and str(zinfo.file_size) != row[2]:
-                        raise DistlibException('size mismatch for '
-                                               '%s' % u_arcname)
-                    if row[1]:
-                        kind, value = row[1].split('=', 1)
+                    recorded = self._get_recorded_hash(records, u_arcname)
+                    if recorded:
+                        kind, value = recorded
+                        size = records[u_arcname][2]
+                        if size and str(zinfo.file_size) != size:
+                            raise DistlibException('size mismatch for '
+                                                   '%s' % u_arcname)
                         with zf.open(arcname) as bf:
                             data = bf.read()
                         _, digest = self.get_hash(data, kind)
@@ -634,7 +661,7 @@ class Wheel(object):
                             os.chmod(outfile, (zinfo.external_attr >> 16) & 0x1FF)
                         outfiles.append(outfile)
                         # Double check the digest of the written file
-                        if not dry_run and row[1]:
+                        if not dry_run and recorded:
                             with open(outfile, 'rb') as bf:
                                 data = bf.read()
                                 _, newdigest = self.get_hash(data, kind)
@@ -887,12 +914,13 @@ class Wheel(object):
 
                 if self.skip_entry(u_arcname):
                     continue
-                row = records[u_arcname]
-                if row[2] and str(zinfo.file_size) != row[2]:
-                    raise DistlibException('size mismatch for '
-                                           '%s' % u_arcname)
-                if row[1]:
-                    kind, value = row[1].split('=', 1)
+                recorded = self._get_recorded_hash(records, u_arcname)
+                if recorded:
+                    kind, value = recorded
+                    size = records[u_arcname][2]
+                    if size and str(zinfo.file_size) != size:
+                        raise DistlibException('size mismatch for '
+                                               '%s' % u_arcname)
                     with zf.open(arcname) as bf:
                         data = bf.read()
                     _, digest = self.get_hash(data, kind)

@@ -7,6 +7,7 @@
 from __future__ import unicode_literals
 
 import io
+import logging
 import os
 import re
 import shutil
@@ -616,6 +617,63 @@ class WheelTestCase(DistlibTestCase):
         fn = os.path.join(HERE, 'bad_wheels', 'dummy-0.1-py27-none-any.whl')
         w = Wheel(fn)
         self.assertRaises(DistlibException, w.verify)
+
+    def make_recorded_wheel(self, module_row):
+        """
+        Make a wheel with one module, where module_row is what RECORD has for it
+        (None if it should not be there at all).
+        """
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir)
+        pathname = os.path.join(workdir, 'recorded-0.1-py2.py3-none-any.whl')
+        w = Wheel(pathname)
+        info_dir = 'recorded-0.1.dist-info'
+        files = [('recorded.py', b'x = 1\n'),
+                 ('%s/METADATA' % info_dir, b'Metadata-Version: 2.1\nName: recorded\nVersion: 0.1\n'),
+                 ('%s/WHEEL' % info_dir, b'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py2.py3-none-any\n')]
+        rows = []
+        with ZipFile(pathname, 'w') as zf:
+            for name, data in files:
+                zf.writestr(name, data)
+                if name != 'recorded.py':
+                    rows.append('%s,%s=%s,%d' % ((name, ) + w.get_hash(data) + (len(data), )))
+                elif module_row is not None:
+                    rows.append('%s,%s' % (name, module_row))
+            rows.append('%s/RECORD,,' % info_dir)
+            zf.writestr('%s/RECORD' % info_dir, '\n'.join(rows) + '\n')
+        return w
+
+    def install_recorded_wheel(self, w):
+        dstdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dstdir)
+        paths = {'prefix': dstdir}
+        for key in ('purelib', 'platlib', 'headers', 'scripts', 'data'):
+            paths[key] = os.path.join(dstdir, key)
+        # install() logs the traceback of any failure
+        logging.disable(logging.ERROR)
+        try:
+            w.install(paths, ScriptMaker(None, None, add_launchers=False))
+        finally:
+            logging.disable(logging.NOTSET)
+
+    def test_record_hashes(self):
+        w = Wheel()
+        data = b'x = 1\n'
+        for kind in ('sha256', 'sha384', 'sha512'):
+            row = '%s=%s' % w.get_hash(data, kind)
+            for size in ('6', ''):
+                wheel = self.make_recorded_wheel('%s,%s' % (row, size))
+                wheel.verify()
+                self.install_recorded_wheel(wheel)
+        bad_rows = [None, ',', ',6', 'sha256,6', 'sha256=,6', 'sha257=abc,6', 'new=abc,6']
+        for kind in ('md5', 'sha1', 'sha224'):
+            bad_rows.append('%s=%s,6' % w.get_hash(data, kind))
+        bad_rows.append('%s=%s,6' % w.get_hash(b'x = 2\n'))
+        bad_rows.append('%s=%s,7' % w.get_hash(data))
+        for row in bad_rows:
+            wheel = self.make_recorded_wheel(row)
+            self.assertRaises(DistlibException, wheel.verify)
+            self.assertRaises(DistlibException, self.install_recorded_wheel, wheel)
 
     def wheel_modifier_nop(self, path_map):
         return False
