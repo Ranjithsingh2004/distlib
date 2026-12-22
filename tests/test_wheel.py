@@ -935,6 +935,41 @@ class WheelTestCase(DistlibTestCase):
             raise unittest.SkipTest('Test not supported by pip version')
         self.do_build_and_install('Babel == 0.9.6')
 
+    @unittest.skipIf(os.name != 'posix', 'Test only valid for POSIX')
+    def test_install_permissions(self):
+        cases = {'none.py': (0, None), 'private.py': (0o600, 0o600), 'executable.py': (0o755, 0o755),
+                 'group.py': (0o664, 0o644), 'world.py': (0o666, 0o644), 'all.py': (0o777, 0o755)}
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir)
+        pathname = os.path.join(workdir, 'perms-0.1-py2.py3-none-any.whl')
+        w = Wheel(pathname)
+        info_dir = 'perms-0.1.dist-info'
+        files = [(name, b'x = 1\n', mode) for name, (mode, _) in sorted(cases.items())]
+        files.append(('%s/METADATA' % info_dir, b'Metadata-Version: 2.1\nName: perms\nVersion: 0.1\n', 0o644))
+        files.append(('%s/WHEEL' % info_dir,
+                      b'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py2.py3-none-any\n', 0o644))
+        rows = ['%s/RECORD,,' % info_dir]
+        with ZipFile(pathname, 'w') as zf:
+            for name, data, mode in files:
+                zinfo = zipfile.ZipInfo(name)
+                zf.writestr(zinfo, data)
+                # Set afterwards, as writestr() replaces a value of zero.
+                zinfo.external_attr = mode << 16
+                rows.append('%s,%s=%s,%d' % ((name, ) + w.get_hash(data) + (len(data), )))
+            zf.writestr('%s/RECORD' % info_dir, '\n'.join(rows) + '\n')
+        paths = {'prefix': workdir}
+        for key in ('purelib', 'platlib', 'headers', 'scripts', 'data'):
+            paths[key] = os.path.join(workdir, key)
+        umask = os.umask(0o022)
+        try:
+            w.install(paths, ScriptMaker(None, None, add_launchers=False))
+        finally:
+            os.umask(umask)
+        for name, (_, expected) in cases.items():
+            actual = os.stat(os.path.join(paths['purelib'], name)).st_mode & 0o777
+            # With no permissions in the wheel, the file has the default ones.
+            self.assertEqual((name, oct(actual)), (name, oct(0o644 if expected is None else expected)))
+
     def test_path_doesnt_escape(self):
         workdir = tempfile.mkdtemp(prefix='distlib-test-')
         self.addCleanup(shutil.rmtree, workdir)

@@ -630,8 +630,11 @@ class Wheel(object):
                         # see https://www.thetopsites.net/article/53834422.shtml
                         # So ... manually preserve permission bits as given in zinfo
                         if os.name == 'posix':
-                            # just set the normal permission bits
-                            os.chmod(outfile, (zinfo.external_attr >> 16) & 0x1FF)
+                            # just set the normal permission bits, if there are any,
+                            # but never let group or others write to the file
+                            mode = (zinfo.external_attr >> 16) & 0o755
+                            if mode:
+                                os.chmod(outfile, mode)
                         outfiles.append(outfile)
                         # Double check the digest of the written file
                         if not dry_run and row[1]:
