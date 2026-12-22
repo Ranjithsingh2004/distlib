@@ -617,6 +617,24 @@ class WheelTestCase(DistlibTestCase):
         w = Wheel(fn)
         self.assertRaises(DistlibException, w.verify)
 
+    def test_signature_files(self):
+        # RECORD.jws and RECORD.p7s are not mentioned in RECORD.
+        for suffix in ('jws', 'p7s'):
+            srcdir = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, srcdir)
+            fn = 'dummy-0.1-py27-none-any.whl'
+            pathname = os.path.join(srcdir, fn)
+            shutil.copyfile(os.path.join(HERE, fn), pathname)
+            with ZipFile(pathname, 'a') as zf:
+                zf.writestr('dummy-0.1.dist-info/RECORD.%s' % suffix, 'signature')
+            w = Wheel(pathname)
+            w.verify()
+            paths = {'prefix': srcdir}
+            for key in ('purelib', 'platlib', 'headers', 'scripts', 'data'):
+                paths[key] = os.path.join(srcdir, key)
+            dist = w.install(paths, ScriptMaker(None, None, add_launchers=False))
+            self.assertEqual(dist.name, 'dummy')
+
     def wheel_modifier_nop(self, path_map):
         return False
 

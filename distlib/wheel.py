@@ -496,8 +496,8 @@ class Wheel(object):
         Determine whether an archive entry should be skipped when verifying
         or installing.
         """
-        # The signature file won't be in RECORD,
-        # and we  don't currently don't do anything with it
+        # The signature files won't be in RECORD,
+        # and we currently don't do anything with them
         # We also skip directories, as they won't be in RECORD
         # either. See:
         #
@@ -505,7 +505,7 @@ class Wheel(object):
         # https://github.com/pypa/wheel/issues/287
         # https://github.com/pypa/wheel/pull/289
         #
-        return arcname.endswith(('/', '/RECORD.jws'))
+        return arcname.endswith(('/', '/RECORD.jws', '/RECORD.p7s'))
 
     def install(self, paths, maker, **kwargs):
         """
