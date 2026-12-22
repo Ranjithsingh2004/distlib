@@ -155,6 +155,14 @@ class Mounter(object):
             result = None
         return result
 
+    def find_spec(self, fullname, path=None, target=None):
+        # Python 3.12 dropped support for find_module() in meta path finders.
+        if fullname in self.libs:
+            result = importlib.util.spec_from_file_location(fullname, self.libs[fullname])
+        else:
+            result = None
+        return result
+
     def load_module(self, fullname):
         if fullname in sys.modules:
             result = sys.modules[fullname]

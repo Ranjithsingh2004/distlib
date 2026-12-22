@@ -24,7 +24,7 @@ from distlib.database import DistributionPath
 from distlib.manifest import Manifest
 from distlib.metadata import Metadata, METADATA_FILENAME, LEGACY_METADATA_FILENAME
 from distlib.scripts import ScriptMaker
-from distlib.util import get_executable
+from distlib.util import Cache, get_executable
 from distlib.wheel import (Wheel, PYVER, IMPVER, ARCH, ABI, COMPATIBLE_TAGS, IMP_PREFIX, VER_SUFFIX,
                            is_compatible, _get_glibc_version)
 
@@ -858,6 +858,32 @@ class WheelTestCase(DistlibTestCase):
         finally:
             shutil.rmtree(workdir)
 
+
+    def test_mount_extension_import(self):
+        # The entry in EXTENSIONS is a Python file here, so that the test does
+        # not need a compiler. Its name in the wheel differs from the module's,
+        # so only the hook installed by mount() can find it.
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir)
+        cache = Cache(os.path.join(workdir, 'cache'))
+        pathname = os.path.join(workdir, 'mountext-0.1-%s-%s-%s.whl' % (IMPVER, ABI, ARCH))
+        info_dir = 'mountext-0.1.dist-info'
+        with ZipFile(pathname, 'w') as zf:
+            zf.writestr('impl/mountext_impl.py', 'def fib(n):\n    return n if n < 2 else fib(n - 1) + fib(n - 2)\n')
+            zf.writestr('%s/EXTENSIONS' % info_dir, '{"mountext": "impl/mountext_impl.py"}')
+        w = Wheel(pathname)
+        w._get_dylib_cache = lambda: cache
+        self.assertRaises(ImportError, __import__, 'mountext')
+        w.mount()
+        try:
+            mod = __import__('mountext')
+            self.assertIs(mod, sys.modules['mountext'])
+            self.assertEqual(mod.fib(10), 55)
+            self.assertTrue(mod.__file__.startswith(cache.base))
+        finally:
+            w.unmount()
+            sys.modules.pop('mountext', None)
+        self.assertRaises(ImportError, __import__, 'mountext')
 
     def test_local_version(self):
         w = Wheel('dummy-0.1_1.2')
