@@ -935,6 +935,42 @@ class WheelTestCase(DistlibTestCase):
             raise unittest.SkipTest('Test not supported by pip version')
         self.do_build_and_install('Babel == 0.9.6')
 
+    def test_install_dry_run(self):
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir)
+        pathname = os.path.join(workdir, 'dry-0.1-py2.py3-none-any.whl')
+        w = Wheel(pathname)
+        info_dir = 'dry-0.1.dist-info'
+        files = [('dry.py', b'def main():\n    pass\n'),
+                 ('dry-0.1.data/scripts/dry_script.py', b'#!python\nprint(1)\n'),
+                 ('%s/METADATA' % info_dir, b'Metadata-Version: 2.1\nName: dry\nVersion: 0.1\n'),
+                 ('%s/WHEEL' % info_dir, b'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py2.py3-none-any\n'),
+                 ('%s/entry_points.txt' % info_dir, b'[console_scripts]\ndry = dry:main\n')]
+        rows = ['%s/RECORD,,' % info_dir]
+        with ZipFile(pathname, 'w') as zf:
+            for name, data in files:
+                zf.writestr(name, data)
+                rows.append('%s,%s=%s,%d' % ((name, ) + w.get_hash(data) + (len(data), )))
+            zf.writestr('%s/RECORD' % info_dir, '\n'.join(rows) + '\n')
+
+        def install(dry_run):
+            dstdir = os.path.join(workdir, 'dry' if dry_run else 'real')
+            paths = {'prefix': dstdir}
+            for key in ('purelib', 'platlib', 'headers', 'scripts', 'data'):
+                paths[key] = os.path.join(dstdir, key)
+                os.makedirs(paths[key])
+            dist = w.install(paths, ScriptMaker(None, None, add_launchers=False, dry_run=dry_run))
+            manifest = Manifest(dstdir)
+            manifest.findall()
+            return dist, set(os.path.basename(p) for p in manifest.allfiles)
+
+        dist, names = install(True)
+        self.assertIsNone(dist)
+        self.assertEqual(names, set())
+        dist, names = install(False)
+        self.assertEqual(dist.name, 'dry')
+        self.assertTrue(set(['dry.py', 'dry_script.py', 'METADATA', 'RECORD']) <= names)
+
     def test_path_doesnt_escape(self):
         workdir = tempfile.mkdtemp(prefix='distlib-test-')
         self.addCleanup(shutil.rmtree, workdir)

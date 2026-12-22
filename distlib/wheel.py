@@ -521,7 +521,8 @@ class Wheel(object):
         supported interpreter versions (CPython 3.7+).
 
         The return value is a :class:`InstalledDistribution` instance unless
-        ``options.lib_only`` is True, in which case the return value is ``None``.
+        ``options.lib_only`` is True or ``maker`` is in dry-run mode, in which
+        case the return value is ``None``.
         """
 
         dry_run = maker.dry_run
@@ -629,7 +630,7 @@ class Wheel(object):
                         # zf.extract(zinfo, libdir) should have worked, but didn't,
                         # see https://www.thetopsites.net/article/53834422.shtml
                         # So ... manually preserve permission bits as given in zinfo
-                        if os.name == 'posix':
+                        if os.name == 'posix' and not dry_run:
                             # just set the normal permission bits
                             os.chmod(outfile, (zinfo.external_attr >> 16) & 0x1FF)
                         outfiles.append(outfile)
@@ -653,8 +654,11 @@ class Wheel(object):
                     else:
                         fn = os.path.basename(convert_path(arcname))
                         workname = os.path.join(workdir, fn)
+                        # Not done with fileop, as the maker needs to read the
+                        # script even in dry-run mode.
                         with zf.open(arcname) as bf:
-                            fileop.copy_stream(bf, workname)
+                            with open(workname, 'wb') as wf:
+                                shutil.copyfileobj(bf, wf)
 
                         dn, fn = os.path.split(outfile)
                         maker.target_dir = dn
@@ -723,6 +727,10 @@ class Wheel(object):
                                     script = '%s = %s' % (k, v)
                                     filenames = maker.make(script, options)
                                     fileop.set_executable_mode(filenames)
+
+                    if dry_run:
+                        logger.debug('dry_run: returning None')
+                        return None
 
                     p = os.path.join(libdir, info_dir)
                     dist = InstalledDistribution(p)
