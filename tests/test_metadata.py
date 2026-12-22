@@ -385,6 +385,31 @@ class LegacyMetadataTestCase(LoggingCatcher, TempdirManager, DistlibTestCase):
         folded_desc = desc.replace('\n', '\n' + (8 * ' '))
         self.assertIn(folded_desc, out.getvalue())
 
+    def test_folding(self):
+        # A line break in a value must not add a field, or end the headers.
+        for sep in ('\n', '\r\n', '\r', '\n\n'):
+            value = sep.join(('One', 'Requires-Dist: other', 'Two'))
+            for field in ('Summary', 'Author', 'License', 'Keywords', 'Description', 'Maintainer'):
+                metadata = LegacyMetadata(mapping={'name': 'foo', 'version': '1.0', 'requires_dist': ['bar']})
+                metadata[field] = value
+                out = StringIO()
+                metadata.write_file(out, skip_unknown=True)
+                result = LegacyMetadata(fileobj=StringIO(out.getvalue()))
+                self.assertEqual((field, result['Name']), (field, 'foo'))
+                self.assertEqual((field, result['Requires-Dist']), (field, ['bar']))
+                actual = result[field]
+                if field == 'Keywords':
+                    actual = ','.join(actual)
+                self.assertEqual((field, actual.split()), (field, value.split()))
+
+    def test_folded_values_are_unchanged(self):
+        # A value which is already folded isn't indented again.
+        text = 'Metadata-Version: 1.2\nName: foo\nVersion: 1.0\nLicense: One\n        Two\n\tThree\n'
+        metadata = LegacyMetadata(fileobj=StringIO(text))
+        out = StringIO()
+        metadata.write_file(out, skip_unknown=True)
+        self.assertIn('License: One\n        Two\n\tThree\n', out.getvalue())
+
     def test_project_url_with_a_comma_in_the_url(self):
         # only the first comma separates the label from the URL
         content = ('Metadata-Version: 2.1\nName: example\nVersion: 1.0\n'

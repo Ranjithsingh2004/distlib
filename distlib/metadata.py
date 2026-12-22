@@ -51,6 +51,8 @@ PKG_INFO_PREFERRED_VERSION = '1.1'
 
 _LINE_PREFIX_1_2 = re.compile('\n       \\|')
 _LINE_PREFIX_PRE_1_2 = re.compile('\n        ')
+# A line break which isn't followed by a continuation line
+_UNFOLDED_LINE_BREAK = re.compile('\r(?![ \t\n])|\r?\n(?![ \t])')
 _241_FIELDS = ('Metadata-Version', 'Name', 'Version', 'Platform', 'Summary', 'Description', 'Keywords', 'Home-page',
                'Author', 'Author-email', 'License')
 
@@ -277,6 +279,8 @@ class LegacyMetadata(object):
         self._fields['Metadata-Version'] = _best_version(self._fields)
 
     def _write_field(self, fileobj, name, value):
+        # Fold the value, or else its other lines would be read as fields.
+        value = _UNFOLDED_LINE_BREAK.sub('\n        ', '%s' % (value, ))
         fileobj.write('%s: %s\n' % (name, value))
 
     def __getitem__(self, name):
