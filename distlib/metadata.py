@@ -245,6 +245,17 @@ def _get_name_and_version(name, version, for_filename=False):
     return '%s-%s' % (name, version)
 
 
+def _accepts(is_valid, value):
+    """
+    Whether the is_valid function of a version scheme accepts a value. Text
+    which can't be parsed as a requirement raises an exception there.
+    """
+    try:
+        return is_valid(value)
+    except (SyntaxError, ValueError):
+        return False
+
+
 class LegacyMetadata(object):
     """The legacy metadata of a release.
 
@@ -458,14 +469,14 @@ class LegacyMetadata(object):
             if name in _PREDICATE_FIELDS and value is not None:
                 for v in value:
                     # check that the values are valid
-                    if not scheme.is_valid_matcher(v.split(';')[0]):
+                    if not _accepts(scheme.is_valid_matcher, v.split(';')[0]):
                         logger.warning("'%s': '%s' is not valid (field '%s')", project_name, v, name)
             # FIXME this rejects UNKNOWN, is that right?
             elif name in _VERSIONS_FIELDS and value is not None:
-                if not scheme.is_valid_constraint_list(value):
+                if not _accepts(scheme.is_valid_constraint_list, value):
                     logger.warning("'%s': '%s' is not a valid version (field '%s')", project_name, value, name)
             elif name in _VERSION_FIELDS and value is not None:
-                if not scheme.is_valid_version(value):
+                if not _accepts(scheme.is_valid_version, value):
                     logger.warning("'%s': '%s' is not a valid version (field '%s')", project_name, value, name)
 
         if name in _UNICODEFIELDS:
@@ -531,7 +542,7 @@ class LegacyMetadata(object):
 
         def are_valid_constraints(value):
             for v in value:
-                if not scheme.is_valid_matcher(v.split(';')[0]):
+                if not _accepts(scheme.is_valid_matcher, v.split(';')[0]):
                     return False
             return True
 
@@ -540,7 +551,7 @@ class LegacyMetadata(object):
                                                                                          scheme.is_valid_version)):
             for field in fields:
                 value = self.get(field, None)
-                if value is not None and not controller(value):
+                if value is not None and not _accepts(controller, value):
                     warnings.append("Wrong value for '%s': %s" % (field, value))
 
         return missing, warnings

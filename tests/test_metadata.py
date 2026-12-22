@@ -234,6 +234,18 @@ class LegacyMetadataTestCase(LoggingCatcher, TempdirManager, DistlibTestCase):
         missing, warnings = metadata.check()
         self.assertEqual(missing, ['Home-page'])
 
+    def test_invalid_requirements(self):
+        # These are reported, but don't stop the metadata from being read.
+        cases = (('Requires-Python', '>=3.*'), ('Requires-Python', '>=3.6 or later'), ('Requires-Dist', 'foo (>=1.*)'),
+                 ('Requires-Dist', 'foo (>=1.0'), ('Requires-Dist', 'foo bar'), ('Provides-Dist', '???'))
+        for field, value in cases:
+            text = 'Metadata-Version: 1.2\nName: demo\nVersion: 1.0\n%s: %s\n' % (field, value)
+            metadata = LegacyMetadata(fileobj=StringIO(text))
+            self.assertEqual(metadata['Name'], 'demo')
+            _, warnings = metadata.check()
+            self.assertEqual(len(warnings), 1, (field, value))
+            self.assertTrue(warnings[0].startswith("Wrong value for '%s'" % field), warnings)
+
     def test_check_matchers(self):
         metadata = LegacyMetadata()
         metadata['Version'] = 'rr'
